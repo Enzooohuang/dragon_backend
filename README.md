@@ -5,13 +5,7 @@ To activate a virtual environment in Python, navigate to the directory where you
 #### On macOS/Linux:
 
 ```bash
-source your_venv_name/bin/activate
-```
-
-#### On Windows:
-
-```bash
-your_venv_name\Scripts\activate
+source ./venv/bin/activate
 ```
 
 Replace `your_venv_name` with the name of your virtual environment.
