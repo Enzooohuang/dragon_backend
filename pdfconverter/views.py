@@ -5,6 +5,11 @@ from marker.models import load_all_models
 import json
 import base64
 from io import BytesIO
+import requests
+import os
+import time
+from json import dumps
+
 
 def convert_pil_to_base64(pil_image):
     # Create a BytesIO object
@@ -45,6 +50,69 @@ def convert_pdf_to_text(request):
                 "metadata": out_meta
             })
 
+        except Exception as e:
+            print(f"Error processing PDF: {str(e)}")
+            return JsonResponse({"error": f"Error processing PDF: {str(e)}"}, status=500)
+
+    return JsonResponse({"error": "Method not allowed"}, status=405)
+
+@csrf_exempt
+def convert_pdf_to_md(request):
+    if request.method == 'POST':
+        try:
+            filename = request.POST.get('filename')
+            pdf_file = request.FILES.get('pdfFile')
+            if not pdf_file:
+                # If not in FILES, try to get from body
+                pdf_file = request.body
+                
+            if not pdf_file:
+                return JsonResponse({"error": "No PDF file provided"}, status=400)
+            
+            print(filename)
+            url = "https://www.datalab.to/api/v1/marker"
+
+            form_data = {
+                'file': (filename, pdf_file, 'application/pdf'),
+                'langs': (None, "English"),
+                "force_ocr": (None, False),
+                "paginate": (None, False),
+                'output_format': (None, 'markdown'),
+                "use_llm": (None, False),
+                "strip_existing_ocr": (None, False),
+                "disable_image_extraction": (None, False)
+            }
+
+            headers = {"X-Api-Key": os.getenv("MARKER_API_KEY")}
+
+            response = requests.post(url, files=form_data, headers=headers)
+            data = response.json()
+            print(data)
+
+
+            max_polls = 300
+            check_url = data["request_check_url"]
+
+            for i in range(max_polls):
+                time.sleep(2)
+                response = requests.get(check_url, headers=headers) # Don't forget to send the auth headers
+                data = response.json()
+
+                if data["status"] == "complete":
+                    break
+
+            if data["status"] != "complete":
+                return JsonResponse({"error": "Conversion timed out"}, status=500)
+            
+            base64_images = {
+                image_name: f"data:image/png;base64,{value}"
+                for image_name, value in data["images"].items()
+            }
+            
+            return JsonResponse({
+                "text": data["markdown"],
+                "images": base64_images,
+            })
         except Exception as e:
             print(f"Error processing PDF: {str(e)}")
             return JsonResponse({"error": f"Error processing PDF: {str(e)}"}, status=500)
