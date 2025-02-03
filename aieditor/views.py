@@ -13,71 +13,88 @@ def get_ai_response(request):
 
     try:
         data = json.loads(request.body)
-        api_message = data.get('message', '')
+        api_message = data.get('message', {})
         question = api_message.get('message', '')
         editing_blocks = api_message.get('editingBlocks', [])
         source_blocks = api_message.get('sourceBlocks', [])
-        print(source_blocks)
 
+
+        # Prepare the messages for OpenAI
         messages = [
             {"role": "system", "content": "You are a helpful assistant that edits and improves text based on given context."}
         ]
 
-        # Structure the content
-        prompt = "I need to edit the following text based on the following context and my request:\n\n"
+        # Construct the improved prompt
+        prompt = f"""
+        You are a highly skilled editor and assistant. Your task is to edit or rewrite the provided text to improve clarity, accuracy, and coherence while aligning with the user's request. Use the context provided to guide your edits, and ensure that the final output is concise, precise, and suitable for replacing the original text seamlessly.
 
-        if question:
-            prompt += f"Here is my request, please edit the text based on it: {question} \n\n"
+        Here's how you should approach the task:
+        1. Refer to the **user's request** to understand the intent behind the edit.
+        2. Use the **editing text** as the base for your edits. If possible, directly modify it to address the request and improve its quality.
+        3. Use the **context** from the source text as a reference to ensure the edits align with the broader context and intent. Incorporate relevant details when necessary.
 
-        if editing_blocks and len(editing_blocks) > 0:
-            prompt += f"This is the text I am editing, please edit it based on my request and try to minimize the number of paragraphs and text in the response. If you can edit on the original text in the editing text, do so. If there is no editing text, please create the text based on my request. Here is the editing text:\n\n"
-            for block in editing_blocks:
-                if block.get('type') == 'image':
-                    image = block.get('image')
-                    print(image)
-                    messages.append({
+        Here is the request: {question}
+
+        ### Text to Edit
+        """
+
+        # Add editing blocks first
+        for block in editing_blocks:
+            if block.get('type') == 'image':
+                messages.append({
                         "role": "user",
                         "content": [
                             {"type": "text", "text": "This is the image that I am editing:"},
                             {
                                 "type": "image_url",
                                 "image_url": {
-                                    "url": image,
+                                    "url": block.get('image'),
                                 }
                             }
                         ]
                         })
-                else:
-                    prompt += f"{block.get('content')}\n\n"
+            else:
+                prompt += f"{block.get('content', '')}\n"
 
-        if source_blocks and len(source_blocks) > 0:
-            prompt += "Here are the contexts that I need to refer to, please use them as the context for editing:\n\n"
-            for block in source_blocks:
-                print(block)
-                if block.get('type') == 'image':
-                    image = block.get('image')
-                    print(image)
-                    messages.append({
+        prompt += "\n### Reference Context\n"
+
+        # Add source blocks separately
+        for block in source_blocks:
+            if block.get('type') == 'image':
+                messages.append({
                         "role": "user",
                         "content": [
-                            {"type": "text", "text": "This is the image context that I need to refer to:"},
+                            {"type": "text", "text": "This is the image that I am referring to:"},
                             {
                                 "type": "image_url",
                                 "image_url": {
-                                    "url": image,
+                                    "url": block.get('image'),
                                 }
                             }
                         ]
                         })
-                else:
-                    prompt += f"{block.get('content')}\n\n"
+            else:
+                prompt += f"{block.get('content', '')}\n"
 
-        prompt += f"Try to use the markdown format to edit the text, h1 is #, h2 is ##, h3 is ###. Try to keep the answer concise and don't breakup into multiple paragraphs and headings if possible. Don't use a lot of bullet points."
+        prompt += """
 
-        # Add the text prompt first
+        ### Guidelines for Your Response, please follow these guidelines strictly:
+        - Keep the response concise and focused.
+        - If editing text is provided, modify it directly. Minimize introducing new content unless the request explicitly requires it.
+        - If no editing text is provided, create a concise draft based on the request and context.
+        - Format the response using Markdown (e.g., use `#` for headings, `**` for emphasis, and `-` for bullet points if absolutely necessary).
+        - Avoid breaking the response into unnecessary paragraphs or headings unless the request specifies otherwise.
+        - Don't repeat the question in the answer
+        - Don't use bold or italic text
+        - Don't add an h1 title to the answer
+        - Use line breaks (\n\n) between paragraphs if needed
+        - Avoid bullet points unless absolutely necessary
+        - Always ensure the output is well-structured and can replace the original text seamlessly.
+
+        Respond with the final edited version of the text that fulfills the request and aligns with the provided context.
+        """
+
         messages.append({"role": "user", "content": prompt})
-
-        print(messages)
 
         try:
             response = client.chat.completions.create(
@@ -102,6 +119,8 @@ def get_ai_response(request):
     except json.JSONDecodeError:
         return JsonResponse({"error": "Invalid JSON data"}, status=400)
 
+    except Exception as e:
+        return JsonResponse({"error": str(e)}, status=500)
 
 @csrf_exempt
 def get_chat_response(request):
@@ -110,21 +129,64 @@ def get_chat_response(request):
 
     try:
         data = json.loads(request.body)
-        message = data.get('message', '')
+        api_message = data.get('message', {})
+        message = api_message.get('message', '')
+        context_blocks = api_message.get('contextBlocks', [])
 
         messages = [
-            {"role": "system", "content": "You are a helpful assistant that answers questions and provide structured answers."}
+            {"role": "system", "content": "You are a helpful assistant that provides clear, accurate answers based on the given context."}
         ]
 
         # Structure the content
-        prompt = f"Can you help me with this question: {message}? Please provide a structured answer in markdown format, h1 is #, h2 is ##, h3 is ###. No bold or italic text. Break up the paragraphs using \n\n. Don't need to repeat the question in the answer. Don't add an h1 title to the answer. Try to keep the answer concise and don't breakup into multiple paragraphs if possible. Don't use bullet points."
+        prompt = f"""
+        Please answer this question: {message}
+
+        Here is the relevant context to help you answer:
+
+        ### Context Information
+        """
+
+        # Add context blocks
+        for block in context_blocks:
+            if block.get('type') == 'image':
+                messages.append({
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "This is the image that I am referring to:"},
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": block.get('image'),
+                                }
+                            }
+                        ]
+                        })
+            else:
+                prompt += f"{block.get('content', '')}\n"
+
+        prompt += """
+
+        ### Guidelines for Your Response, please follow these guidelines strictly:
+        - Provide a direct, clear answer based on the context provided
+        - Format the response in markdown (use # for h1, ## for h2, ### for h3)
+        - Keep the answer concise and focused
+        - Don't repeat the question in the answer
+        - Don't use bold or italic text
+        - Don't add an h1 title to the answer
+        - Use line breaks (\n\n) between paragraphs if needed
+        - Avoid bullet points unless absolutely necessary
+        - Avoid having subheadings in the answer e.g. ## Answer: ## Heading: ## Subheading ... 
+        - If the context doesn't contain enough information to answer the question fully, acknowledge this and provide the best possible answer with the available information
+
+        Please provide your answer now.
+        """
 
         # Add the text prompt first
         messages.append({"role": "user", "content": prompt})
 
         try:
             response = client.chat.completions.create(
-                model="gpt-4o-mini",
+                model="gpt-4o",
                 messages=messages,
                 temperature=0.3,
                 max_tokens=1000,
