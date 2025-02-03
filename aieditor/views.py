@@ -134,51 +134,54 @@ def get_chat_response(request):
         context_blocks = api_message.get('contextBlocks', [])
 
         messages = [
-            {"role": "system", "content": "You are a helpful assistant that provides clear, accurate answers based on the given context."}
+            {"role": "system", "content": "You are a helpful assistant that provides detailed, comprehensive answers. When appropriate, break down complex topics into clear, well-structured explanations with multiple paragraphs."}
         ]
 
         # Structure the content
         prompt = f"""
         Please answer this question: {message}
 
-        Here is the relevant context to help you answer:
-
-        ### Context Information
         """
 
-        # Add context blocks
-        for block in context_blocks:
-            if block.get('type') == 'image':
-                messages.append({
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": "This is the image that I am referring to:"},
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": block.get('image'),
+        # Only add context section if there are context blocks
+        if context_blocks:
+            prompt += "\nHere is the relevant context to help you answer:\n\n### Context Information\n"
+            
+            # Add context blocks
+            for block in context_blocks:
+                if block.get('type') == 'image':
+                    messages.append({
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "This is the image that I am referring to:"},
+                                {
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": block.get('image'),
+                                    }
                                 }
-                            }
-                        ]
-                        })
-            else:
-                prompt += f"{block.get('content', '')}\n"
+                            ]
+                            })
+                else:
+                    prompt += f"{block.get('content', '')}\n"
 
         prompt += """
 
         ### Guidelines for Your Response, please follow these guidelines strictly:
-        - Provide a direct, clear answer based on the context provided
+        - Provide a comprehensive, detailed answer that thoroughly explains the topic
+        - Break down complex information into multiple paragraphs for better readability
         - Format the response in markdown (use # for h1, ## for h2, ### for h3)
-        - Keep the answer concise and focused
+        - Use subheadings when appropriate to organize long responses
         - Don't repeat the question in the answer
         - Don't use bold or italic text
         - Don't add an h1 title to the answer
-        - Use line breaks (\n\n) between paragraphs if needed
-        - Avoid bullet points unless absolutely necessary
-        - Avoid having subheadings in the answer e.g. ## Answer: ## Heading: ## Subheading ... 
-        - If the context doesn't contain enough information to answer the question fully, acknowledge this and provide the best possible answer with the available information
+        - Use line breaks between paragraphs
+        - Feel free to provide examples, analogies, or additional context when helpful
+        - If relevant, explain underlying concepts or principles
+        - If the context doesn't contain enough information, provide a detailed answer based on your knowledge
+        - Aim to be educational and informative while maintaining clarity
 
-        Please provide your answer now.
+        Please provide your detailed answer now.
         """
 
         # Add the text prompt first
