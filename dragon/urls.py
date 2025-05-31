@@ -22,4 +22,5 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/", include("aieditor.urls")),
     path("pdf-converter-api/", include("pdfconverter.urls")),
+    path("userauth-api/", include("userauth.urls")),
 ]
