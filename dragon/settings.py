@@ -195,6 +195,13 @@ SOCIAL_AUTH_GOOGLE_OAUTH2_SCOPE = [
     'profile',
 ]
 
+# OAuth redirect URL configuration - Django backend handles OAuth flow
+SOCIAL_AUTH_GOOGLE_OAUTH2_REDIRECT_URI = 'http://127.0.0.1:8000/userauth-api/auth/complete/google-oauth2/'
+
+# After successful authentication, redirect to frontend
+SOCIAL_AUTH_LOGIN_REDIRECT_URL = 'http://127.0.0.1:3000/?auth=success'
+SOCIAL_AUTH_LOGIN_ERROR_URL = 'http://127.0.0.1:3000/?auth=error'
+
 # Session Configuration - Environment Aware
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 7  # 1 week
 SESSION_SAVE_EVERY_REQUEST = True
