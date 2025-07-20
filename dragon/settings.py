@@ -31,9 +31,12 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     'rest_framework',
+    'oauth2_provider',
+    'social_django',
     'aieditor',
     'pdfconverter',
     'corsheaders',
+    'userauth',
 ]
 
 MIDDLEWARE = [
@@ -43,6 +46,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    'oauth2_provider.middleware.OAuth2TokenMiddleware',
+    'social_django.middleware.SocialAuthExceptionMiddleware',
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -73,6 +78,19 @@ WSGI_APPLICATION = "dragon.wsgi.application"
 # -----------------------------------------------------------------------------
 # Database Configuration
 # -----------------------------------------------------------------------------
+# PostgreSQL Configuration (commented out for now)
+# DATABASES = {
+#     "default": {
+#         "ENGINE": "django.db.backends.postgresql",
+#         "NAME": "dragon_db",
+#         "USER": "postgres",
+#         "PASSWORD": "password",
+#         "HOST": "localhost",
+#         "PORT": "5432",
+#     }
+# }
+
+# SQLite Configuration (for development)
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
@@ -104,7 +122,7 @@ AUTH_PASSWORD_VALIDATORS = [
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
-USE_TZ = True
+USE_TZ = False  # Try this if you're having timezone issues
 
 # -----------------------------------------------------------------------------
 # Static Files Configuration
@@ -115,7 +133,20 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # -----------------------------------------------------------------------------
 # CORS Configuration
 # -----------------------------------------------------------------------------
-CORS_ORIGIN_ALLOW_ALL = True
+# CORS Configuration - Environment Aware
+CORS_ALLOW_CREDENTIALS = True
+
+if DEBUG:
+    # Development - allow all origins for easy testing
+    CORS_ORIGIN_ALLOW_ALL = True
+else:
+    # Production - restrict to specific origins
+    CORS_ORIGIN_ALLOW_ALL = False
+    CORS_ALLOWED_ORIGINS = [
+        "https://yourdomain.com",
+        "https://www.yourdomain.com",
+        # Add your production frontend URLs here
+    ]
 CORS_ALLOW_ALL_HEADERS = True
 CORS_ALLOW_METHODS = [
     'DELETE',
@@ -125,9 +156,78 @@ CORS_ALLOW_METHODS = [
     'POST',
     'PUT',
 ]
-CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
 ]
+
+# CSRF Configuration - Environment Aware
+if DEBUG:
+    # Development settings
+    CSRF_COOKIE_SAMESITE = 'Lax'
+    CSRF_COOKIE_SECURE = False
+    CSRF_COOKIE_HTTPONLY = False  # Allow JavaScript access for debugging
+else:
+    # Production settings
+    CSRF_COOKIE_SAMESITE = 'Lax'
+    CSRF_COOKIE_SECURE = True     # Require HTTPS in production
+    CSRF_COOKIE_HTTPONLY = False  # Still allow JS access for CSRF tokens
+
+CSRF_COOKIE_NAME = 'csrftoken'
+CSRF_COOKIE_DOMAIN = None
+
+# -----------------------------------------------------------------------------
+# Authentication Configuration
+# -----------------------------------------------------------------------------
+AUTH_USER_MODEL = 'userauth.CustomUser'
+
+AUTHENTICATION_BACKENDS = [
+    'social_core.backends.google.GoogleOAuth2',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+SOCIAL_AUTH_GOOGLE_OAUTH2_KEY = '557104904659-fj89s3etb7bau56qv5coo4apd9i3oe8a.apps.googleusercontent.com'  # Add your Google OAuth2 key
+SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET = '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'  # Add your Google OAuth2 secret
+
+SOCIAL_AUTH_GOOGLE_OAUTH2_SCOPE = [
+    'openid',
+    'email',
+    'profile',
+]
+
+# Session Configuration - Environment Aware
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 7  # 1 week
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+
+# Development vs Production cookie settings
+if DEBUG:
+    # Development settings - less secure but easier to debug
+    SESSION_COOKIE_HTTPONLY = False  # Allow JavaScript access for debugging
+    SESSION_COOKIE_SAMESITE = 'Lax'  # Lax for cross-port compatibility
+    SESSION_COOKIE_SECURE = False    # False for HTTP development
+    SESSION_COOKIE_DOMAIN = None     # Auto-detect domain
+else:
+    # Production settings - secure
+    SESSION_COOKIE_HTTPONLY = True   # Secure - no JS access
+    SESSION_COOKIE_SAMESITE = 'Lax'  # Standard security
+    SESSION_COOKIE_SECURE = True     # Require HTTPS
+    SESSION_COOKIE_DOMAIN = None     # Auto-detect domain
+
+SESSION_COOKIE_NAME = 'sessionid'
+SESSION_COOKIE_PATH = '/'
+
+# REST Framework Configuration
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'userauth.authentication.CsrfExemptSessionAuthentication',
+        'oauth2_provider.contrib.rest_framework.OAuth2Authentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.AllowAny',
+    ],
+    'DEFAULT_RENDERER_CLASSES': [
+        'rest_framework.renderers.JSONRenderer',
+    ],
+}
 
