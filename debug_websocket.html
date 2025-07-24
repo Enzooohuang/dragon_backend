@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug WebSocket</title>
+</head>
+<body>
+    <h1>WebSocket Debug</h1>
+    <div id="status">Starting...</div>
+    <div id="logs"></div>
+    
+    <script>
+        function log(message) {
+            const logsDiv = document.getElementById('logs');
+            const logEntry = document.createElement('div');
+            logEntry.innerHTML = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logsDiv.appendChild(logEntry);
+            console.log(message);
+        }
+        
+        // Test different URL patterns
+        const testUrls = [
+            'ws://127.0.0.1:8000/ws/yjs/test-doc/',
+            'ws://127.0.0.1:8000/ws/yjs/test-doc',
+            'ws://127.0.0.1:8000/ws/yjs/simple-id/',
+        ];
+        
+        function testConnection(url, index) {
+            log(`Testing URL ${index + 1}: ${url}`);
+            
+            const socket = new WebSocket(url);
+            
+            socket.onopen = function(event) {
+                log(`✅ SUCCESS: Connected to ${url}`);
+                document.getElementById('status').innerHTML = `✅ Connected to: ${url}`;
+                
+                // Send test message
+                socket.send(JSON.stringify({
+                    type: 'test',
+                    message: 'Hello from debug client'
+                }));
+                
+                // Close after success
+                setTimeout(() => socket.close(), 1000);
+            };
+            
+            socket.onerror = function(error) {
+                log(`❌ ERROR: Failed to connect to ${url} - ${error}`);
+            };
+            
+            socket.onclose = function(event) {
+                log(`🔌 CLOSED: ${url} - Code: ${event.code}`);
+                
+                // Try next URL after delay
+                if (index + 1 < testUrls.length) {
+                    setTimeout(() => testConnection(testUrls[index + 1], index + 1), 1000);
+                } else {
+                    log('🏁 All tests completed');
+                }
+            };
+        }
+        
+        // Start testing
+        log('Starting WebSocket connection tests...');
+        testConnection(testUrls[0], 0);
+    </script>
+    
+    <style>
+        body { font-family: monospace; padding: 20px; }
+        #logs { 
+            border: 1px solid #ccc; 
+            height: 400px; 
+            overflow-y: auto; 
+            padding: 10px; 
+            background: #f5f5f5;
+            margin-top: 20px;
+        }
+        #status { 
+            font-weight: bold; 
+            padding: 10px; 
+            background: #e3f2fd; 
+            margin-bottom: 10px;
+        }
+    </style>
+</body>
+</html>

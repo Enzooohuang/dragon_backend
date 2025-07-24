@@ -1,0 +1,49 @@
+2025-07-24 15:19:16,027 INFO     Starting server at tcp:port=8000:interface=127.0.0.1
+2025-07-24 15:19:16,027 INFO     HTTP/2 support not enabled (install the http2 and tls Twisted extras)
+2025-07-24 15:19:16,027 INFO     Configuring endpoint tcp:port=8000:interface=127.0.0.1
+2025-07-24 15:19:16,027 INFO     Listening on TCP address 127.0.0.1:8000
+2025-07-24 15:21:50,739 INFO     Killed 1 pending application instances
+127.0.0.1:61270 - - [24/Jul/2025:15:19:16] "WSCONNECTING /ws/yjs/user-12-default/user-12-default" - -
+127.0.0.1:61270 - - [24/Jul/2025:15:19:17] "WSCONNECT /ws/yjs/user-12-default/user-12-default" - -
+User 12 connected to document user-12-default
+127.0.0.1:61291 - - [24/Jul/2025:15:19:49] "WSCONNECTING /ws/yjs/test-doc/" - -
+127.0.0.1:61291 - - [24/Jul/2025:15:19:49] "WSCONNECT /ws/yjs/test-doc/" - -
+User anonymous connected to document test-doc
+127.0.0.1:61291 - - [24/Jul/2025:15:19:50] "WSDISCONNECT /ws/yjs/test-doc/" - -
+User anonymous disconnected from document test-doc
+127.0.0.1:61298 - - [24/Jul/2025:15:19:51] "WSCONNECTING /ws/yjs/test-doc" - -
+127.0.0.1:61298 - - [24/Jul/2025:15:19:51] "WSCONNECT /ws/yjs/test-doc" - -
+User anonymous connected to document test-doc
+127.0.0.1:61298 - - [24/Jul/2025:15:19:52] "WSDISCONNECT /ws/yjs/test-doc" - -
+User anonymous disconnected from document test-doc
+127.0.0.1:61300 - - [24/Jul/2025:15:19:53] "WSCONNECTING /ws/yjs/simple-id/" - -
+127.0.0.1:61300 - - [24/Jul/2025:15:19:53] "WSCONNECT /ws/yjs/simple-id/" - -
+User anonymous connected to document simple-id
+127.0.0.1:61300 - - [24/Jul/2025:15:19:54] "WSDISCONNECT /ws/yjs/simple-id/" - -
+User anonymous disconnected from document simple-id
+127.0.0.1:61270 - - [24/Jul/2025:15:19:58] "WSDISCONNECT /ws/yjs/user-12-default/user-12-default" - -
+User 12 disconnected from document user-12-default
+127.0.0.1:61347 - - [24/Jul/2025:15:20:46] "WSCONNECTING /ws/yjs/test-document/" - -
+127.0.0.1:61347 - - [24/Jul/2025:15:20:46] "WSCONNECT /ws/yjs/test-document/" - -
+User anonymous connected to document test-document
+127.0.0.1:61347 - - [24/Jul/2025:15:20:48] "WSDISCONNECT /ws/yjs/test-document/" - -
+User anonymous disconnected from document test-document
+127.0.0.1:61360 - - [24/Jul/2025:15:20:52] "WSCONNECTING /ws/yjs/user-12-default/user-12-default" - -
+127.0.0.1:61360 - - [24/Jul/2025:15:20:52] "WSCONNECT /ws/yjs/user-12-default/user-12-default" - -
+User 12 connected to document user-12-default
+127.0.0.1:61373 - - [24/Jul/2025:15:21:05] "WSCONNECTING /ws/yjs/multi-client-test/" - -
+127.0.0.1:61373 - - [24/Jul/2025:15:21:05] "WSCONNECT /ws/yjs/multi-client-test/" - -
+User anonymous connected to document multi-client-test
+127.0.0.1:61375 - - [24/Jul/2025:15:21:06] "WSCONNECTING /ws/yjs/multi-client-test/" - -
+127.0.0.1:61375 - - [24/Jul/2025:15:21:06] "WSCONNECT /ws/yjs/multi-client-test/" - -
+User anonymous connected to document multi-client-test
+127.0.0.1:61373 - - [24/Jul/2025:15:21:06] "WSDISCONNECT /ws/yjs/multi-client-test/" - -
+User anonymous disconnected from document multi-client-test
+127.0.0.1:61375 - - [24/Jul/2025:15:21:09] "WSDISCONNECT /ws/yjs/multi-client-test/" - -
+User anonymous disconnected from document multi-client-test
+127.0.0.1:61360 - - [24/Jul/2025:15:21:23] "WSDISCONNECT /ws/yjs/user-12-default/user-12-default" - -
+User 12 disconnected from document user-12-default
+127.0.0.1:61388 - - [24/Jul/2025:15:21:24] "WSCONNECTING /ws/yjs/user-12-default/user-12-default" - -
+127.0.0.1:61388 - - [24/Jul/2025:15:21:24] "WSCONNECT /ws/yjs/user-12-default/user-12-default" - -
+User 12 connected to document user-12-default
+127.0.0.1:61388 - - [24/Jul/2025:15:21:50] "WSDISCONNECT /ws/yjs/user-12-default/user-12-default" - -

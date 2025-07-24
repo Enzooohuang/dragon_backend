@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'oauth2_provider',
     'social_django',
+    'channels',
     'aieditor',
     'pdfconverter',
     'corsheaders',
@@ -74,6 +75,21 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "dragon.wsgi.application"
+
+# -----------------------------------------------------------------------------
+# ASGI Configuration for WebSockets
+# -----------------------------------------------------------------------------
+ASGI_APPLICATION = 'dragon.asgi.application'
+
+# Channel Layers for WebSocket communication
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {
+            "hosts": [('127.0.0.1', 6379)],
+        },
+    },
+}
 
 # -----------------------------------------------------------------------------
 # Database Configuration

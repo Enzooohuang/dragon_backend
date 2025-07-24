@@ -1,0 +1,211 @@
+import json
+import asyncio
+from channels.generic.websocket import AsyncWebsocketConsumer
+from channels.db import database_sync_to_async
+from django.contrib.auth.models import AnonymousUser
+
+
+class YjsConsumer(AsyncWebsocketConsumer):
+    """
+    WebSocket consumer for Yjs collaborative document editing.
+    Handles real-time synchronization of document updates between clients.
+    """
+    
+    async def connect(self):
+        """
+        Accept WebSocket connection and join document room.
+        """
+        self.document_id = self.scope['url_route']['kwargs']['document_id']
+        self.room_group_name = f'yjs_document_{self.document_id}'
+        
+        # Check if user is authenticated (optional - you can allow anonymous users too)
+        user = self.scope.get('user', AnonymousUser())
+        if isinstance(user, AnonymousUser):
+            # For now, allow anonymous users - you can change this based on your needs
+            self.user_id = 'anonymous'
+        else:
+            self.user_id = str(user.id)
+        
+        # Join room group
+        await self.channel_layer.group_add(
+            self.room_group_name,
+            self.channel_name
+        )
+        
+        # Accept WebSocket connection
+        await self.accept()
+        
+        print(f"User {self.user_id} connected to document {self.document_id}")
+    
+    async def disconnect(self, close_code):
+        """
+        Leave room group when WebSocket disconnects.
+        """
+        await self.channel_layer.group_discard(
+            self.room_group_name,
+            self.channel_name
+        )
+        
+        print(f"User {self.user_id} disconnected from document {self.document_id}")
+    
+    async def receive(self, text_data=None, bytes_data=None):
+        """
+        Receive message from WebSocket and broadcast to room group.
+        Handles both text (JSON) and binary (Yjs update) data.
+        """
+        if bytes_data is not None:
+            # Handle Yjs binary updates (most common case)
+            await self.channel_layer.group_send(
+                self.room_group_name,
+                {
+                    'type': 'yjs_update',
+                    'update': bytes_data,
+                    'sender_channel': self.channel_name,  # Don't send back to sender
+                }
+            )
+        elif text_data is not None:
+            # Handle JSON messages (awareness updates, sync requests, etc.)
+            try:
+                data = json.loads(text_data)
+                message_type = data.get('type', 'unknown')
+                
+                if message_type == 'awareness':
+                    # Handle awareness updates (cursor positions, user info, etc.)
+                    await self.channel_layer.group_send(
+                        self.room_group_name,
+                        {
+                            'type': 'awareness_update',
+                            'data': data,
+                            'sender_channel': self.channel_name,
+                        }
+                    )
+                elif message_type == 'sync_request':
+                    # Handle sync requests from new clients
+                    await self.channel_layer.group_send(
+                        self.room_group_name,
+                        {
+                            'type': 'sync_request',
+                            'data': data,
+                            'sender_channel': self.channel_name,
+                        }
+                    )
+                else:
+                    # Handle other message types
+                    await self.channel_layer.group_send(
+                        self.room_group_name,
+                        {
+                            'type': 'yjs_message',
+                            'data': data,
+                            'sender_channel': self.channel_name,
+                        }
+                    )
+            except json.JSONDecodeError:
+                print(f"Invalid JSON received from {self.user_id}")
+    
+    async def yjs_update(self, event):
+        """
+        Send Yjs binary update to WebSocket.
+        """
+        # Don't send the update back to the sender
+        if event['sender_channel'] != self.channel_name:
+            await self.send(bytes_data=event['update'])
+    
+    async def awareness_update(self, event):
+        """
+        Send awareness update to WebSocket.
+        """
+        # Don't send the update back to the sender
+        if event['sender_channel'] != self.channel_name:
+            await self.send(text_data=json.dumps(event['data']))
+    
+    async def sync_request(self, event):
+        """
+        Handle sync request from new client.
+        """
+        # Don't send the request back to the sender
+        if event['sender_channel'] != self.channel_name:
+            await self.send(text_data=json.dumps(event['data']))
+    
+    async def yjs_message(self, event):
+        """
+        Send general Yjs message to WebSocket.
+        """
+        # Don't send the message back to the sender
+        if event['sender_channel'] != self.channel_name:
+            await self.send(text_data=json.dumps(event['data']))
+
+
+class YjsDocumentConsumer(AsyncWebsocketConsumer):
+    """
+    Enhanced Yjs consumer with document persistence.
+    You can extend this to save document states to database.
+    """
+    
+    async def connect(self):
+        """
+        Connect with document state loading.
+        """
+        self.document_id = self.scope['url_route']['kwargs']['document_id']
+        self.room_group_name = f'yjs_document_{self.document_id}'
+        
+        user = self.scope.get('user', AnonymousUser())
+        self.user_id = 'anonymous' if isinstance(user, AnonymousUser) else str(user.id)
+        
+        # Load document state from database (optional)
+        # document_state = await self.load_document_state()
+        
+        await self.channel_layer.group_add(
+            self.room_group_name,
+            self.channel_name
+        )
+        
+        await self.accept()
+        
+        # Send initial document state to client (optional)
+        # if document_state:
+        #     await self.send(bytes_data=document_state)
+        
+        print(f"User {self.user_id} connected to persistent document {self.document_id}")
+    
+    async def disconnect(self, close_code):
+        """
+        Disconnect with document state saving.
+        """
+        await self.channel_layer.group_discard(
+            self.room_group_name,
+            self.channel_name
+        )
+        
+        # Optionally trigger document state save
+        # await self.save_document_state()
+        
+        print(f"User {self.user_id} disconnected from persistent document {self.document_id}")
+    
+    # ... rest of the methods same as YjsConsumer
+    
+    @database_sync_to_async
+    def load_document_state(self):
+        """
+        Load document state from database.
+        Implement this based on your document storage needs.
+        """
+        # Example:
+        # try:
+        #     document = YjsDocument.objects.get(id=self.document_id)
+        #     return document.state
+        # except YjsDocument.DoesNotExist:
+        #     return None
+        pass
+    
+    @database_sync_to_async
+    def save_document_state(self):
+        """
+        Save document state to database.
+        Implement this based on your document storage needs.
+        """
+        # Example:
+        # YjsDocument.objects.update_or_create(
+        #     id=self.document_id,
+        #     defaults={'state': current_state, 'updated_at': timezone.now()}
+        # )
+        pass
