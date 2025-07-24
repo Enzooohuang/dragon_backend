@@ -2,6 +2,17 @@ from django.urls import path
 from aieditor import views
 
 urlpatterns = [
+    # AI Assistant endpoints
     path('get-ai-response/', views.get_ai_response, name='get-ai-response'),
     path('get-chat-response/', views.get_chat_response, name='get-chat-response'),
+    
+    # Document Management API endpoints
+    path('documents/', views.get_user_documents, name='documents'),
+    path('documents/create/', views.create_new_document, name='create_document'),
+    path('documents/<str:document_id>/', views.get_document_info, name='document_info'),
+    path('store-blocks/', views.store_processed_blocks, name='store_blocks'),
+    
+    # Yjs State Management API endpoints
+    path('documents/<str:document_id>/state/', views.get_document_state, name='document_state'),
+    path('documents/<str:document_id>/save-state/', views.save_document_state, name='save_document_state'),
 ]

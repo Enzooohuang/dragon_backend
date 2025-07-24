@@ -1,8 +1,14 @@
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
+from django.shortcuts import get_object_or_404
 import json
 from openai import OpenAI
 import os
+from .models import SourceContent, Document, DocumentState
 
 client = OpenAI(api_key=os.getenv('OPENAI_API_KEY'))
 
@@ -209,3 +215,290 @@ def get_chat_response(request):
 
     except json.JSONDecodeError:
         return JsonResponse({"error": "Invalid JSON data"}, status=400)
+    except Exception as e:
+        return JsonResponse({"error": str(e)}, status=500)
+
+
+# ============================================================================
+# Document Management API Endpoints
+# ============================================================================
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def store_processed_blocks(request):
+    """
+    Store BlockInfo array after your existing PDF processing is complete
+    
+    Expected:
+    {
+        'blocks': [...],  # Array of BlockInfo objects (already processed by your system)
+        'filename': 'document.pdf',
+        'title': 'Document Title'  # Optional, defaults to filename without extension
+    }
+    
+    Response:
+    {
+        'document_id': 'doc-123-1642...',
+        'source_hash': '1a2b3c4d...',
+        'yjs_document_id': 'target-doc-123-1642...',
+        'title': 'Document Title'
+    }
+    """
+    try:
+        blocks_data = request.data.get('blocks', [])
+        filename = request.data.get('filename', 'untitled.pdf')
+        title = request.data.get('title', filename.replace('.pdf', ''))
+        
+        if not blocks_data:
+            return Response({'error': 'Blocks array is required'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Create source content with hash-based deduplication
+        source_content, _ = SourceContent.create_from_blocks(
+            blocks=blocks_data,
+            filename=filename
+        )
+        
+        # Generate document ID and create document
+        document_id = Document.generate_document_id(request.user.id)
+        document = Document.objects.create(
+            id=document_id,
+            title=title,
+            source_hash=source_content,
+            owner=request.user
+        )
+        
+        # Create initial Yjs state
+        DocumentState.objects.create(document=document)
+        
+        return Response({
+            'document_id': document.id,
+            'source_hash': source_content.hash_id,
+            'yjs_document_id': document.yjs_document_id,
+            'title': document.title
+        }, status=status.HTTP_201_CREATED)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_user_documents(request):
+    """
+    Get user's document list for dashboard
+    
+    Response:
+    [
+        {
+            'id': 'doc-123-1642...',
+            'title': 'Research Paper',
+            'has_source': true,
+            'source_filename': 'paper.pdf',
+            'updated_at': '2024-01-15T10:30:00Z',
+            'is_owner': true
+        }
+    ]
+    """
+    try:
+        # Get documents owned by user or shared with user
+        owned_docs = Document.objects.filter(owner=request.user)
+        shared_docs = Document.objects.filter(collaborators=request.user)
+        
+        # Combine and deduplicate
+        if owned_docs.exists() and shared_docs.exists():
+            all_documents = owned_docs.union(shared_docs).order_by('-updated_at')
+        elif owned_docs.exists():
+            all_documents = owned_docs.order_by('-updated_at')
+        elif shared_docs.exists():
+            all_documents = shared_docs.order_by('-updated_at')
+        else:
+            all_documents = []
+        
+        documents_data = []
+        for doc in all_documents:
+            documents_data.append({
+                'id': doc.id,
+                'title': doc.title,
+                'has_source': doc.has_source,
+                'source_filename': doc.source_filename,
+                'updated_at': doc.updated_at.isoformat(),
+                'is_owner': doc.owner == request.user
+            })
+        
+        return Response(documents_data, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_document_info(request, document_id):
+    """
+    Get document information for workspace loading
+    
+    Response:
+    {
+        'document_id': 'doc-123-1642...',
+        'title': 'Research Paper',
+        'yjs_document_id': 'target-doc-123-1642...',
+        'source_content': {
+            'hash_id': '1a2b3c4d...',
+            'blocks': [...],  # BlockInfo array for SourceEditor
+            'filename': 'paper.pdf'
+        },
+        'created_at': '2024-01-15T10:30:00Z',
+        'updated_at': '2024-01-15T10:30:00Z'
+    }
+    """
+    try:
+        document = get_object_or_404(Document, id=document_id)
+        
+        # Check access permissions
+        if not document.can_user_access(request.user):
+            return Response({'error': 'Access denied'}, status=status.HTTP_403_FORBIDDEN)
+        
+        response_data = {
+            'document_id': document.id,
+            'title': document.title,
+            'yjs_document_id': document.yjs_document_id,
+            'created_at': document.created_at.isoformat(),
+            'updated_at': document.updated_at.isoformat()
+        }
+        
+        # Add source content if available
+        if document.source_hash:
+            response_data['source_content'] = {
+                'hash_id': document.source_hash.hash_id,
+                'blocks': document.source_hash.blocks_json,
+                'filename': document.source_hash.original_filename
+            }
+        else:
+            response_data['source_content'] = None
+        
+        return Response(response_data, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_new_document(request):
+    """
+    Create new blank document
+    
+    Expected:
+    {'title': 'Document Title'}
+    
+    Response:
+    {
+        'document_id': 'doc-123-1642...',
+        'yjs_document_id': 'target-doc-123-1642...',
+        'title': 'Document Title'
+    }
+    """
+    try:
+        title = request.data.get('title', 'Untitled Document')
+        
+        # Generate document ID and create document
+        document_id = Document.generate_document_id(request.user.id)
+        document = Document.objects.create(
+            id=document_id,
+            title=title,
+            owner=request.user
+        )
+        
+        # Create initial Yjs state
+        DocumentState.objects.create(document=document)
+        
+        return Response({
+            'document_id': document.id,
+            'yjs_document_id': document.yjs_document_id,
+            'title': document.title
+        }, status=status.HTTP_201_CREATED)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# ============================================================================
+# Yjs State Management API Endpoints
+# ============================================================================
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_document_state(request, document_id):
+    """
+    Get Yjs document state for initialization
+    
+    Response:
+    {
+        'document_id': 'doc-123-1642...',
+        'state_vector': 'base64_encoded_binary_data',  # or null if new
+        'update_data': 'base64_encoded_binary_data',   # or null if new
+        'last_sync': '2024-01-15T10:30:00Z'
+    }
+    """
+    try:
+        document = get_object_or_404(Document, id=document_id)
+        
+        # Check access permissions
+        if not document.can_user_access(request.user):
+            return Response({'error': 'Access denied'}, status=status.HTTP_403_FORBIDDEN)
+        
+        # Get or create document state
+        doc_state, _ = DocumentState.objects.get_or_create(document=document)
+        
+        return Response({
+            'document_id': document.id,
+            'state_vector': doc_state.get_state_vector_b64(),
+            'update_data': doc_state.get_update_data_b64(),
+            'last_sync': doc_state.last_sync.isoformat()
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def save_document_state(request, document_id):
+    """
+    Save Yjs document state (called by WebSocket server or periodic frontend saves)
+    
+    Expected:
+    {
+        'state_vector': 'base64_encoded_binary_data',
+        'update_data': 'base64_encoded_binary_data'
+    }
+    
+    Response:
+    {'success': true}
+    """
+    try:
+        document = get_object_or_404(Document, id=document_id)
+        
+        # Check edit permissions
+        if not document.can_user_edit(request.user):
+            return Response({'error': 'Edit permission denied'}, status=status.HTTP_403_FORBIDDEN)
+                
+        # Get or create document state
+        doc_state, _ = DocumentState.objects.get_or_create(document=document)
+        
+        # Update state with base64 data
+        state_vector_b64 = request.data.get('state_vector')
+        update_data_b64 = request.data.get('update_data')
+
+        if state_vector_b64:
+            doc_state.set_state_vector_b64(state_vector_b64)
+        
+        if update_data_b64:
+            doc_state.set_update_data_b64(update_data_b64)
+        
+        doc_state.save()
+        
+        return Response({'success': True}, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
