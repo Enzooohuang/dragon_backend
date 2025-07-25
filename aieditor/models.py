@@ -166,7 +166,7 @@ class DocumentShare(models.Model):
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='shares')
     shared_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='created_shares')
     shared_with_email = models.EmailField()
-    shared_with_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
+    shared_with_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name='received_shares')
     permission = models.CharField(
         max_length=10,
         choices=[

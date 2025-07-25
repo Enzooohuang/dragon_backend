@@ -10,8 +10,6 @@ from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.conf import settings
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
 import json
 from openai import OpenAI
 import os
@@ -290,9 +288,9 @@ def store_processed_blocks(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-def get_user_documents(request):
+def get_owned_documents(request):
     """
-    Get user's document list for dashboard
+    Get documents owned by the authenticated user.
     
     Response:
     [
@@ -302,34 +300,88 @@ def get_user_documents(request):
             'has_source': true,
             'source_filename': 'paper.pdf',
             'updated_at': '2024-01-15T10:30:00Z',
-            'is_owner': true
+            'created_at': '2024-01-10T08:20:00Z'
         }
     ]
     """
     try:
-        # Get documents owned by user or shared with user
-        owned_docs = Document.objects.filter(owner=request.user)
-        shared_docs = Document.objects.filter(collaborators=request.user)
-        
-        # Combine and deduplicate
-        if owned_docs.exists() and shared_docs.exists():
-            all_documents = owned_docs.union(shared_docs).order_by('-updated_at')
-        elif owned_docs.exists():
-            all_documents = owned_docs.order_by('-updated_at')
-        elif shared_docs.exists():
-            all_documents = shared_docs.order_by('-updated_at')
-        else:
-            all_documents = []
+        # Get documents owned by user
+        owned_docs = Document.objects.filter(owner=request.user).order_by('-updated_at')
         
         documents_data = []
-        for doc in all_documents:
+        for doc in owned_docs:
             documents_data.append({
                 'id': doc.id,
                 'title': doc.title,
                 'has_source': doc.has_source,
                 'source_filename': doc.source_filename,
                 'updated_at': doc.updated_at.isoformat(),
-                'is_owner': doc.owner == request.user
+                'created_at': doc.created_at.isoformat()
+            })
+        
+        return Response(documents_data, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_shared_documents(request):
+    """
+    Get documents shared with the authenticated user via collaborators.
+    
+    Response:
+    [
+        {
+            'id': '47574a990dafa280',
+            'title': 'Research Paper',
+            'has_source': true,
+            'source_filename': 'paper.pdf',
+            'updated_at': '2024-01-15T10:30:00Z',
+            'owner_name': 'John Smith',
+            'owner_email': 'john@company.com',
+            'permission': 'edit',
+            'shared_at': '2024-01-12T09:15:00Z'
+        }
+    ]
+    """
+    try:
+        # Get documents where user is a collaborator
+        shared_docs = Document.objects.filter(collaborators=request.user).order_by('-updated_at')
+        
+        documents_data = []
+        for doc in shared_docs:
+            owner = doc.owner
+            owner_name = owner.get_full_name() or owner.username
+            
+            # Check if there's a DocumentShare record for permission info
+            doc_share = DocumentShare.objects.filter(
+                document=doc,
+                shared_with_email=request.user.email,
+                is_active=True
+            ).first()
+            
+            # Use DocumentShare info if available, otherwise default to 'edit'
+            if doc_share:
+                print('doc_share', doc_share)
+                permission = doc_share.permission
+                shared_at = doc_share.created_at.isoformat()
+            else:
+                print('no doc_share')
+                permission = 'edit'  # Default for collaborators
+                shared_at = None  # No specific share date for collaborator relationship
+            
+            documents_data.append({
+                'id': doc.id,
+                'title': doc.title,
+                'has_source': doc.has_source,
+                'source_filename': doc.source_filename,
+                'updated_at': doc.updated_at.isoformat(),
+                'owner_name': owner_name,
+                'owner_email': owner.email,
+                'permission': permission,
+                'shared_at': shared_at
             })
         
         return Response(documents_data, status=status.HTTP_200_OK)
@@ -674,58 +726,59 @@ def share_document(request, document_id):
     - 404: Document not found
     """
     try:
+        print('1')
         # Get the document
         document = get_object_or_404(Document, id=document_id)
-        
+        print('2')
         # Check if user is the document owner
         if document.owner != request.user:
             return Response({
                 'error': "You don't have permission to share this document"
             }, status=status.HTTP_403_FORBIDDEN)
-        
+        print('3')
         # Get request data
         email = request.data.get('email', '').strip().lower()
         permission = request.data.get('permission', '').strip().lower()
         message = request.data.get('message', '').strip()
-        
+        print('4')
         # Validate email format
         if not email:
             return Response({
                 'error': 'Email address is required'
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+        print('5')
         try:
             validate_email(email)
         except ValidationError:
             return Response({
                 'error': 'Invalid email address'
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+        print('6')
         # Validate permission
         if permission not in ['view', 'edit']:
             return Response({
                 'error': 'Permission must be either "view" or "edit"'
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+        print('7')
         # Check if user is trying to share with themselves
         if email == request.user.email:
             return Response({
                 'error': 'You cannot share a document with yourself'
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+        print('8')
         # Look up the user by email
         shared_with_user = None
         try:
             shared_with_user = User.objects.get(email=email)
         except User.DoesNotExist:
             pass  # We'll handle invitation emails later
-        
+        print('9')
         # Check if document is already shared with this email
         existing_share = DocumentShare.objects.filter(
             document=document,
             shared_with_email=email
         ).first()
-        
+        print('10')
         if existing_share:
             # Update existing share if it exists
             existing_share.permission = permission
@@ -733,9 +786,10 @@ def share_document(request, document_id):
             existing_share.shared_with_user = shared_with_user
             existing_share.is_active = True
             existing_share.save()
-            
+            print('11')
             share_id = existing_share.id
             action_message = "Document sharing updated successfully"
+            print('12')
         else:
             # Create new share
             document_share = DocumentShare.objects.create(
@@ -746,14 +800,14 @@ def share_document(request, document_id):
                 permission=permission,
                 message=message
             )
-            
+            print('13')
             share_id = document_share.id
             action_message = "Document shared successfully"
-        
+            print('14')
         # Add user to collaborators if they exist
         if shared_with_user:
             document.collaborators.add(shared_with_user)
-        
+            print('15')
         # Send email notification
         # try:
         #     send_share_notification_email(
@@ -830,5 +884,3 @@ The Document Collaboration Team
         recipient_list=[shared_with_email],
         fail_silently=False,
     )
-
-

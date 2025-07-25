@@ -144,9 +144,36 @@ Allows document owners to share documents with other users by email address.
 - Development: Uses console backend (emails printed to console)
 - Production: Configurable SMTP backend (update settings.py)
 
+### Endpoint: GET /api/documents/shared-with-me/
+
+Retrieves all documents shared with the authenticated user.
+
+**Query Parameters:**
+- `permission`: Filter by permission ('view' or 'edit')
+- `search`: Search in document titles
+- `sort`: Sort by 'title', 'shared_at', or 'updated_at' (default: '-shared_at')
+- `owner`: Filter by owner email
+
+**Response Format:** Array of shared document objects with owner info and permissions
+
+## Document Management APIs
+
+### Endpoint: GET /api/documents/owned/
+Retrieves all documents owned by the authenticated user.
+
+**Response:** Array of owned document objects with creation timestamps.
+
+### Endpoint: GET /api/documents/shared/
+Retrieves all documents where the user is a collaborator (shared via Document.collaborators).
+
+**Response:** Array of shared document objects with owner information.
+
 ## URL Structure
 - `/admin/` - Django admin interface
 - `/api/` - AIEditor API endpoints
+  - `/api/documents/owned/` - Get user's owned documents
+  - `/api/documents/shared/` - Get documents shared via collaborators
+  - `/api/documents/shared-with-me/` - Get documents shared via DocumentShare model
   - `/api/documents/{id}/share/` - Document sharing endpoint
 - `/pdf-converter-api/` - PDF processing API
 - `/userauth-api/` - Authentication API including OAuth flows

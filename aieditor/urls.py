@@ -7,7 +7,8 @@ urlpatterns = [
     path('get-chat-response/', views.get_chat_response, name='get-chat-response'),
     
     # Document Management API endpoints
-    path('documents/', views.get_user_documents, name='documents'),
+    path('documents/', views.get_owned_documents, name='owned_documents'),
+    path('documents/shared-with-me/', views.get_shared_documents, name='shared_with_me_documents'),
     path('documents/create/', views.create_new_document, name='create_document'),
     path('documents/<str:document_id>/', views.get_document_info, name='document_info'),
     path('store-blocks/', views.store_processed_blocks, name='store_blocks'),
