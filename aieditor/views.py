@@ -5,10 +5,19 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 from django.shortcuts import get_object_or_404
+from django.contrib.auth import get_user_model
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
+from django.conf import settings
+from django.template.loader import render_to_string
+from django.utils.html import strip_tags
 import json
 from openai import OpenAI
 import os
-from .models import SourceContent, Document, DocumentState
+from .models import SourceContent, Document, DocumentState, DocumentShare
+
+User = get_user_model()
 
 client = OpenAI(api_key=os.getenv('OPENAI_API_KEY'))
 
@@ -632,5 +641,194 @@ def delete_document(request, document_id):
         
     except Exception as e:
         return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# ============================================================================
+# Document Sharing API Endpoints
+# ============================================================================
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def share_document(request, document_id):
+    """
+    Share a document with another user by email address.
+    
+    Expected Request:
+    {
+        "email": "user@example.com",
+        "permission": "view" | "edit",
+        "message": "Optional message to include in email notification"
+    }
+    
+    Response:
+    Success (200):
+    {
+        "success": true,
+        "message": "Document shared successfully with user@example.com",
+        "share_id": 123
+    }
+    
+    Error responses:
+    - 400: Invalid email address or permission
+    - 403: User doesn't have permission to share this document
+    - 404: Document not found
+    """
+    try:
+        # Get the document
+        document = get_object_or_404(Document, id=document_id)
+        
+        # Check if user is the document owner
+        if document.owner != request.user:
+            return Response({
+                'error': "You don't have permission to share this document"
+            }, status=status.HTTP_403_FORBIDDEN)
+        
+        # Get request data
+        email = request.data.get('email', '').strip().lower()
+        permission = request.data.get('permission', '').strip().lower()
+        message = request.data.get('message', '').strip()
+        
+        # Validate email format
+        if not email:
+            return Response({
+                'error': 'Email address is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            validate_email(email)
+        except ValidationError:
+            return Response({
+                'error': 'Invalid email address'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Validate permission
+        if permission not in ['view', 'edit']:
+            return Response({
+                'error': 'Permission must be either "view" or "edit"'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check if user is trying to share with themselves
+        if email == request.user.email:
+            return Response({
+                'error': 'You cannot share a document with yourself'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Look up the user by email
+        shared_with_user = None
+        try:
+            shared_with_user = User.objects.get(email=email)
+        except User.DoesNotExist:
+            pass  # We'll handle invitation emails later
+        
+        # Check if document is already shared with this email
+        existing_share = DocumentShare.objects.filter(
+            document=document,
+            shared_with_email=email
+        ).first()
+        
+        if existing_share:
+            # Update existing share if it exists
+            existing_share.permission = permission
+            existing_share.message = message
+            existing_share.shared_with_user = shared_with_user
+            existing_share.is_active = True
+            existing_share.save()
+            
+            share_id = existing_share.id
+            action_message = "Document sharing updated successfully"
+        else:
+            # Create new share
+            document_share = DocumentShare.objects.create(
+                document=document,
+                shared_by=request.user,
+                shared_with_email=email,
+                shared_with_user=shared_with_user,
+                permission=permission,
+                message=message
+            )
+            
+            share_id = document_share.id
+            action_message = "Document shared successfully"
+        
+        # Add user to collaborators if they exist
+        if shared_with_user:
+            document.collaborators.add(shared_with_user)
+        
+        # Send email notification
+        # try:
+        #     send_share_notification_email(
+        #         document=document,
+        #         shared_by=request.user,
+        #         shared_with_email=email,
+        #         permission=permission,
+        #         message=message,
+        #         user_exists=shared_with_user is not None
+        #     )
+        # except Exception as email_error:
+        #     # Log email error but don't fail the sharing process
+        #     print(f"Email notification failed: {email_error}")
+        
+        return Response({
+            'success': True,
+            'message': f"{action_message} with {email}",
+            'share_id': share_id
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def send_share_notification_email(document, shared_by, shared_with_email, permission, message, user_exists):
+    """
+    Send email notification for document sharing.
+    """
+    subject = f"Document '{document.title}' has been shared with you"
+    
+    # Prepare email context
+    context = {
+        'document_title': document.title,
+        'sender_name': shared_by.get_full_name() or shared_by.username,
+        'sender_email': shared_by.email,
+        'permission_level': permission.capitalize(),
+        'message': message,
+        'document_url': f"http://127.0.0.1:3000/workspace#{document.id}",  # Adjust domain as needed
+        'user_exists': user_exists,
+        'signup_url': "http://127.0.0.1:3000/signup",  # Adjust domain as needed
+    }
+    
+    # Create email content
+    email_content = f"""
+Hello,
+
+{shared_by.get_full_name() or shared_by.username} ({shared_by.email}) has shared the document "{document.title}" with you.
+
+Permission Level: {permission.capitalize()}
+"""
+    
+    if message:
+        email_content += f"\nMessage from {shared_by.get_full_name() or shared_by.username}:\n{message}\n"
+    
+    email_content += f"""
+To access the document, please visit: {context['document_url']}
+"""
+    
+    if not user_exists:
+        email_content += f"""
+It looks like you don't have an account yet. Please sign up here to access the document: {context['signup_url']}
+"""
+    
+    email_content += """
+Best regards,
+The Document Collaboration Team
+"""
+    
+    # Send the email
+    send_mail(
+        subject=subject,
+        message=email_content,
+        from_email=settings.DEFAULT_FROM_EMAIL if hasattr(settings, 'DEFAULT_FROM_EMAIL') else 'noreply@localhost',
+        recipient_list=[shared_with_email],
+        fail_silently=False,
+    )
 
 

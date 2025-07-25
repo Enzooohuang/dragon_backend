@@ -164,23 +164,24 @@ class DocumentState(models.Model):
 class DocumentShare(models.Model):
     """Track document sharing with additional metadata"""
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='shares')
-    shared_with = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    shared_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='shared_documents_created')
-    permission_level = models.CharField(
-        max_length=20,
+    shared_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='created_shares')
+    shared_with_email = models.EmailField()
+    shared_with_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
+    permission = models.CharField(
+        max_length=10,
         choices=[
-            ('read', 'Read Only'),
-            ('write', 'Read & Write'),
-            ('admin', 'Admin')
-        ],
-        default='write'
+            ('view', 'View'),
+            ('edit', 'Edit')
+        ]
     )
-    shared_at = models.DateTimeField(auto_now_add=True)
+    message = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
     
     class Meta:
-        unique_together = ['document', 'shared_with']
+        unique_together = ['document', 'shared_with_email']
         verbose_name = "Document Share"
         verbose_name_plural = "Document Shares"
     
     def __str__(self):
-        return f"{self.document.title} shared with {self.shared_with.username}"
+        return f"{self.document.title} shared with {self.shared_with_email}"

@@ -18,4 +18,7 @@ urlpatterns = [
     path('documents/<str:document_id>/clear-state/', views.clear_document_state, name='clear_document_state'),
     path('documents/<str:document_id>/update-title/', views.update_document_title, name='update_document_title'),
     path('documents/<str:document_id>/delete/', views.delete_document, name='delete_document'),
+    
+    # Document Sharing API endpoints
+    path('documents/<str:document_id>/share/', views.share_document, name='share_document'),
 ]

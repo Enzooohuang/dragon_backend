@@ -39,7 +39,7 @@ class DocumentStateAdmin(admin.ModelAdmin):
 
 @admin.register(DocumentShare)
 class DocumentShareAdmin(admin.ModelAdmin):
-    list_display = ('document', 'shared_with', 'shared_by', 'permission_level', 'shared_at')
-    list_filter = ('permission_level', 'shared_at')
-    search_fields = ('document__title', 'shared_with__username', 'shared_by__username')
-    readonly_fields = ('shared_at',)
+    list_display = ('document', 'shared_with_email', 'shared_by', 'permission', 'created_at', 'is_active')
+    list_filter = ('permission', 'created_at', 'is_active')
+    search_fields = ('document__title', 'shared_with_email', 'shared_by__username')
+    readonly_fields = ('created_at',)
