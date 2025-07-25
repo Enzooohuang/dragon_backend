@@ -67,11 +67,6 @@ class Document(models.Model):
         return f"{self.title} ({self.id})"
     
     @property
-    def yjs_document_id(self):
-        """Generate consistent Yjs document ID for collaboration"""
-        return f"target-{self.id}"
-    
-    @property
     def has_source(self):
         """Check if document has source content"""
         return self.source_hash is not None
@@ -104,10 +99,19 @@ class Document(models.Model):
     
     @classmethod
     def generate_document_id(cls, user_id):
-        """Generate unique document ID"""
+        """Generate unique hash-based document ID for 10M+ documents"""
+        import hashlib
         import time
-        timestamp = int(time.time())
-        return f"doc-{user_id}-{timestamp}"
+        import random
+        
+        # Create unique seed combining user_id, timestamp, and random data
+        timestamp = str(time.time())
+        random_data = str(random.randint(100000, 999999))
+        seed_string = f"{user_id}-{timestamp}-{random_data}"
+        
+        # Generate SHA-256 hash and take first 16 characters for compactness
+        hash_id = hashlib.sha256(seed_string.encode()).hexdigest()[:16]
+        return hash_id
 
 
 class DocumentState(models.Model):
@@ -127,22 +131,34 @@ class DocumentState(models.Model):
     def get_state_vector_b64(self):
         """Get state vector as base64 string"""
         import base64
-        return base64.b64encode(self.state_vector).decode('utf-8') if self.state_vector else None
+        return base64.b64encode(self.state_vector).decode('ascii') if self.state_vector else None
     
     def get_update_data_b64(self):
         """Get update data as base64 string"""
         import base64
-        return base64.b64encode(self.update_data).decode('utf-8') if self.update_data else None
+        return base64.b64encode(self.update_data).decode('ascii') if self.update_data else None
     
     def set_state_vector_b64(self, b64_data):
         """Set state vector from base64 string"""
         import base64
-        self.state_vector = base64.b64decode(b64_data) if b64_data else None
+        if b64_data:
+            # Ensure the base64 string is properly encoded as ASCII bytes for decoding
+            if isinstance(b64_data, str):
+                b64_data = b64_data.encode('ascii')
+            self.state_vector = base64.b64decode(b64_data)
+        else:
+            self.state_vector = None
     
     def set_update_data_b64(self, b64_data):
         """Set update data from base64 string"""
         import base64
-        self.update_data = base64.b64decode(b64_data) if b64_data else None
+        if b64_data:
+            # Ensure the base64 string is properly encoded as ASCII bytes for decoding
+            if isinstance(b64_data, str):
+                b64_data = b64_data.encode('ascii')
+            self.update_data = base64.b64decode(b64_data)
+        else:
+            self.update_data = None
 
 
 class DocumentShare(models.Model):

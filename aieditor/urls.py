@@ -15,4 +15,7 @@ urlpatterns = [
     # Yjs State Management API endpoints
     path('documents/<str:document_id>/state/', views.get_document_state, name='document_state'),
     path('documents/<str:document_id>/save-state/', views.save_document_state, name='save_document_state'),
+    path('documents/<str:document_id>/clear-state/', views.clear_document_state, name='clear_document_state'),
+    path('documents/<str:document_id>/update-title/', views.update_document_title, name='update_document_title'),
+    path('documents/<str:document_id>/delete/', views.delete_document, name='delete_document'),
 ]

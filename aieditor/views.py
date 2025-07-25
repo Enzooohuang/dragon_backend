@@ -238,9 +238,8 @@ def store_processed_blocks(request):
     
     Response:
     {
-        'document_id': 'doc-123-1642...',
+        'document_id': '47574a990dafa280',
         'source_hash': '1a2b3c4d...',
-        'yjs_document_id': 'target-doc-123-1642...',
         'title': 'Document Title'
     }
     """
@@ -273,7 +272,6 @@ def store_processed_blocks(request):
         return Response({
             'document_id': document.id,
             'source_hash': source_content.hash_id,
-            'yjs_document_id': document.yjs_document_id,
             'title': document.title
         }, status=status.HTTP_201_CREATED)
         
@@ -290,7 +288,7 @@ def get_user_documents(request):
     Response:
     [
         {
-            'id': 'doc-123-1642...',
+            'id': '47574a990dafa280',
             'title': 'Research Paper',
             'has_source': true,
             'source_filename': 'paper.pdf',
@@ -339,9 +337,8 @@ def get_document_info(request, document_id):
     
     Response:
     {
-        'document_id': 'doc-123-1642...',
+        'document_id': '47574a990dafa280',
         'title': 'Research Paper',
-        'yjs_document_id': 'target-doc-123-1642...',
         'source_content': {
             'hash_id': '1a2b3c4d...',
             'blocks': [...],  # BlockInfo array for SourceEditor
@@ -361,7 +358,6 @@ def get_document_info(request, document_id):
         response_data = {
             'document_id': document.id,
             'title': document.title,
-            'yjs_document_id': document.yjs_document_id,
             'created_at': document.created_at.isoformat(),
             'updated_at': document.updated_at.isoformat()
         }
@@ -393,8 +389,7 @@ def create_new_document(request):
     
     Response:
     {
-        'document_id': 'doc-123-1642...',
-        'yjs_document_id': 'target-doc-123-1642...',
+        'document_id': '47574a990dafa280',
         'title': 'Document Title'
     }
     """
@@ -414,7 +409,6 @@ def create_new_document(request):
         
         return Response({
             'document_id': document.id,
-            'yjs_document_id': document.yjs_document_id,
             'title': document.title
         }, status=status.HTTP_201_CREATED)
         
@@ -434,7 +428,7 @@ def get_document_state(request, document_id):
     
     Response:
     {
-        'document_id': 'doc-123-1642...',
+        'document_id': '47574a990dafa280',
         'state_vector': 'base64_encoded_binary_data',  # or null if new
         'update_data': 'base64_encoded_binary_data',   # or null if new
         'last_sync': '2024-01-15T10:30:00Z'
@@ -502,3 +496,141 @@ def save_document_state(request, document_id):
         
     except Exception as e:
         return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def clear_document_state(request, document_id):
+    """
+    Clear corrupted Yjs document state for recovery purposes
+    
+    This endpoint is called when the frontend detects corrupted Yjs state data
+    (invalid base64, wrong size, etc.) to prevent future loading issues.
+    After clearing, the document will start with empty collaborative state.
+    
+    Expected Request:
+    POST /api/documents/{document_id}/clear-state/
+    (No request body required)
+    
+    Response:
+    {
+        'success': true,
+        'message': 'Document state cleared successfully',
+        'document_id': '47574a990dafa280'
+    }
+    """
+    try:
+        document = get_object_or_404(Document, id=document_id)
+        
+        # Check edit permissions - user must be able to edit the document
+        if not document.can_user_edit(request.user):
+            return Response({'error': 'Edit permission denied'}, status=status.HTTP_403_FORBIDDEN)
+        
+        # Get or create document state
+        doc_state, _ = DocumentState.objects.get_or_create(document=document)
+        
+        # Clear the corrupted state data
+        doc_state.state_vector = None
+        doc_state.update_data = None
+        doc_state.save()
+        
+        return Response({
+            'success': True,
+            'message': 'Document state cleared successfully',
+            'document_id': document.id
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def update_document_title(request, document_id):
+    """
+    Update document title when user edits the TITLE block
+    
+    Expected Request:
+    {
+        "title": "New Document Title"
+    }
+    
+    Response:
+    {
+        "success": true,
+        "title": "New Document Title",
+        "updated_at": "2024-01-15T10:30:00Z"
+    }
+    """
+    try:
+        document = get_object_or_404(Document, id=document_id)
+        
+        # Check if user has write access
+        if not document.can_user_edit(request.user):
+            return Response({'error': 'Permission denied'}, status=status.HTTP_403_FORBIDDEN)
+        
+        # Get new title from request
+        new_title = request.data.get('title', '').strip()
+        
+        # Validate title
+        if not new_title:
+            return Response({'error': 'Title cannot be empty'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        if len(new_title) > 255:
+            return Response({'error': 'Title too long (max 255 characters)'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Update document title
+        document.title = new_title
+        document.save(update_fields=['title', 'updated_at'])
+        
+        return Response({
+            'success': True,
+            'title': document.title,
+            'updated_at': document.updated_at.isoformat()
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def delete_document(request, document_id):
+    """
+    Delete a document by its ID.
+    
+    Response:
+    {
+        "success": true,
+        "message": "Document deleted successfully",
+        "document_id": "47574a990dafa280",
+        "title": "Document Title"
+    }
+    """
+    try:
+        document = get_object_or_404(Document, id=document_id)
+        
+        # Check if user has permission to delete the document
+        if document.owner != request.user:
+            return Response({
+                'error': 'Permission denied. Only document owner can delete it.'
+            }, status=status.HTTP_403_FORBIDDEN)
+        
+        # Store document info for response
+        deleted_document_id = document.id
+        deleted_title = document.title
+        
+        # Delete the document (this will cascade to related objects)
+        document.delete()
+        
+        return Response({
+            'success': True,
+            'message': 'Document deleted successfully',
+            'document_id': deleted_document_id,
+            'title': deleted_title
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
