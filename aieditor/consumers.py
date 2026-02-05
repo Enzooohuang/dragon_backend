@@ -71,9 +71,6 @@ class YjsConsumer(AsyncWebsocketConsumer):
         # Accept WebSocket connection
         await self.accept()
         
-        # Send initial document state if available
-        await self.send_initial_state()
-        
         print(f"User {self.user_id} connected to document {self.document_id}")
     
     async def disconnect(self, close_code):
@@ -107,28 +104,38 @@ class YjsConsumer(AsyncWebsocketConsumer):
             logger.debug(f"Received {message_type} from {self.user_id}: {len(bytes_data)} bytes")
             
             if message_type == 'awareness':
-                # Handle binary awareness updates
+                # Safely relay awareness using base64 to avoid binary corruption in Redis
+                try:
+                    awareness_b64 = base64.b64encode(bytes_data).decode('ascii')
+                except Exception as e:
+                    logger.error(f"Failed to base64-encode awareness message: {e}")
+                    return
+
                 await self.channel_layer.group_send(
                     self.room_group_name,
                     {
-                        'type': 'binary_awareness_update',
-                        'data': bytes_data,
+                        'type': 'binary_awareness_update_b64',
+                        'data_b64': awareness_b64,
                         'sender_channel': self.channel_name,
                     }
                 )
             else:
                 # Handle Yjs document updates (sync messages, updates)
+                try:
+                    update_b64 = base64.b64encode(bytes_data).decode('ascii')
+                except Exception as e:
+                    logger.error(f"Failed to base64-encode yjs update: {e}")
+                    return
                 await self.channel_layer.group_send(
                     self.room_group_name,
                     {
-                        'type': 'yjs_update',
-                        'update': bytes_data,
+                        'type': 'yjs_update_b64',
+                        'update_b64': update_b64,
                         'sender_channel': self.channel_name,
                     }
                 )
                 
-                # Only save document updates, not awareness
-                await self.save_document_state_async(bytes_data)
+                # Do not persist raw WS updates; frontend /save-state provides a safe full-state snapshot.
             
         elif text_data is not None:
             # Handle JSON messages (awareness updates, sync requests, etc.)
@@ -137,7 +144,7 @@ class YjsConsumer(AsyncWebsocketConsumer):
                 message_type = data.get('type', 'unknown')
                 
                 if message_type == 'awareness':
-                    # Handle awareness updates (cursor positions, user info, etc.)
+                    # Forward JSON awareness updates as-is (size-checked below)
                     await self.channel_layer.group_send(
                         self.room_group_name,
                         {
@@ -188,6 +195,27 @@ class YjsConsumer(AsyncWebsocketConsumer):
                 await self.send(bytes_data=update_data)
             else:
                 logger.warning(f"Invalid Yjs update message, skipping: {len(update_data) if update_data else 0} bytes")
+
+    async def yjs_update_b64(self, event):
+        """
+        Send base64-encoded Yjs update to WebSocket (decoded to bytes).
+        This avoids binary corruption through Redis.
+        """
+        if event['sender_channel'] != self.channel_name:
+            update_b64 = event.get('update_b64', '')
+            if not update_b64:
+                return
+            try:
+                update_data = base64.b64decode(update_b64, validate=True)
+            except Exception as e:
+                logger.error(f"Failed to decode yjs update base64: {e}")
+                return
+
+            if self.is_valid_yjs_message(update_data):
+                logger.debug(f"Sending Yjs update: {len(update_data)} bytes")
+                await self.send(bytes_data=update_data)
+            else:
+                logger.warning(f"Invalid Yjs update message, skipping: {len(update_data) if update_data else 0} bytes")
     
     async def awareness_update(self, event):
         """
@@ -218,6 +246,27 @@ class YjsConsumer(AsyncWebsocketConsumer):
                 return
             
             logger.debug(f"Sending binary awareness update: {len(awareness_data)} bytes")
+            await self.send(bytes_data=awareness_data)
+
+    async def binary_awareness_update_b64(self, event):
+        """
+        Send base64-encoded awareness update to WebSocket (decoded to bytes).
+        This avoids binary corruption through Redis.
+        """
+        if event['sender_channel'] != self.channel_name:
+            data_b64 = event.get('data_b64', '')
+            if not data_b64:
+                return
+            try:
+                awareness_data = base64.b64decode(data_b64, validate=True)
+            except Exception as e:
+                logger.error(f"Failed to decode awareness base64: {e}")
+                return
+
+            if len(awareness_data) > 100 * 1024:
+                logger.error(f"Binary awareness data too large: {len(awareness_data)} bytes")
+                return
+
             await self.send(bytes_data=awareness_data)
     
     async def sync_request(self, event):
